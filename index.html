@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>仓库库存管理</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📦</text></svg>">
+<style>
+:root{--bg:#eef1f3;--card:#fff;--ink:#14232b;--mut:#6b7c86;--line:#d9e0e4;--pri:#0f5c66;--on:#fff;--in:#1c7c4a;--out:#c4481c;--mv:#5a4bb5;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f171b;--card:#18242a;--ink:#e6eef1;--mut:#8fa3ad;--line:#2a3a42;--pri:#4fb3bf;--on:#08161a;--in:#4cc383;--out:#ff8a5c;--mv:#a99cff}}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;padding-bottom:84px}
+#app{max-width:720px;margin:0 auto;padding:12px}
+h1{font-size:20px;margin:4px 0 10px;display:flex;justify-content:space-between;align-items:center}
+h2{margin:8px 0 2px;font-size:18px}
+input,select,textarea,button{font:inherit;color:inherit}
+input,select,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);margin:4px 0 10px}
+label{font-size:13px;color:var(--mut)}
+button{border:0;border-radius:10px;padding:11px 14px;background:var(--pri);color:var(--on);font-weight:600;cursor:pointer}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
+button.dng{color:var(--out)}
+.chips{display:flex;gap:6px;margin:0 0 10px;overflow-x:auto}
+.chips button{background:var(--card);color:var(--ink);border:1px solid var(--line);padding:6px 13px;border-radius:20px;font-weight:500;white-space:nowrap}
+.chips button.on{background:var(--pri);color:var(--on);border-color:var(--pri)}
+.card{display:flex;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin-bottom:8px}
+.th{width:64px;height:64px;flex:none;border-radius:10px;background:var(--bg);display:grid;place-items:center;font-size:26px;overflow:hidden}
+.th img{width:100%;height:100%;object-fit:cover}
+.bd{min-width:0;flex:1}.bd small,.mut{color:var(--mut)}
+.wl{display:flex;gap:6px;align-items:baseline;font-size:14px;flex-wrap:wrap}
+.tag{font-size:12px;padding:0 7px;border-radius:6px;border:1px solid var(--line)}
+.wl em{font-style:normal;color:var(--mut);font-size:13px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:12px 0;font-size:14px;border-top:3px solid transparent}
+nav button.on{color:var(--pri);border-top-color:var(--pri)}
+.seg{display:flex;gap:6px;margin-bottom:12px}.seg button{flex:1;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.seg button.on[data-t=in]{background:var(--in);color:#fff}.seg button.on[data-t=out]{background:var(--out);color:#fff}.seg button.on[data-t=move]{background:var(--mv);color:#fff}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.lg{display:flex;justify-content:space-between;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:6px}
+.q{font-weight:700;font-size:17px;white-space:nowrap}.q.in{color:var(--in)}.q.out{color:var(--out)}.q.move{color:var(--mv)}.q.count{color:var(--pri)}
+#m{display:none;position:fixed;inset:0;background:#0008;z-index:20;align-items:flex-end;justify-content:center}#m.on{display:flex}
+.sheet{background:var(--card);width:100%;max-width:720px;max-height:92%;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px))}
+.big{width:100%;max-height:260px;object-fit:contain;border-radius:12px;background:var(--bg)}
+table{width:100%;border-collapse:collapse;margin:8px 0 12px}td{padding:8px 4px;border-bottom:1px solid var(--line)}td.r{text-align:right}
+.r3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}.r2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ph{display:block;border:2px dashed var(--line);border-radius:12px;min-height:90px;display:grid;place-items:center;color:var(--mut);overflow:hidden;margin:4px 0 10px;cursor:pointer}.ph img{width:100%;max-height:220px;object-fit:contain}
+.note{font-size:12.5px;color:var(--mut);background:var(--card);border:1px dashed var(--line);border-radius:10px;padding:8px 10px;margin-bottom:10px}
+#t{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:20px;opacity:0;transition:.2s;pointer-events:none;z-index:30}#t.on{opacity:1}
+.wrow{display:flex;gap:8px;align-items:center}.wrow input{margin:4px 0}
+.cnt{display:flex;align-items:center;gap:10px}.cnt input{width:92px;margin:0;text-align:center}.cnt.d input{border-color:var(--out)}
+.tools{display:flex;gap:8px;margin:0 0 10px}.tools button{flex:1;padding:8px}
+#pr{display:none}
+#pr table{width:100%;border-collapse:collapse;font-size:12px}#pr th,#pr td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:middle}#pr th{background:#eee}#pr thead{display:table-header-group}#pr tr{page-break-inside:avoid}#pr img{width:44px;height:44px;object-fit:cover;display:block}
+@page{margin:12mm}
+@media print{html,body{background:#fff!important}body>*{display:none!important}body>#pr{display:block!important;background:#fff;color:#000}}
+</style></head><body>
+<div id="app"></div><nav id="nav"></nav><div id="m" onclick="if(event.target==this)closeM()"></div><div id="t"></div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let WH=[];const wn=id=>(WH.find(w=>w.id==id)||{name:'（已删除的仓库）'}).name,dflt=(v,k)=>WH.some(w=>w.id==v)?v:(WH[k]||WH[0]||{}).id,TY={in:'入库',out:'出库',move:'调拨',count:'盘点'},TABS=[['stock','库存'],['move','出入库'],['count','盘点'],['log','记录']];
+let items=[],logs=[],db=null,tab='stock',fw='all',q='',lt='all',cw='',tmpImg='';
+let mv={type:'in',item:'',wh:'',loc:'',src:'',tw:'',tloc:'',qty:'',note:''};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const tot=(it,w)=>it.stock.filter(r=>w==null||r.wh==w).reduce((a,r)=>a+r.qty,0);
+const toast=m=>{const t=$('#t');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),1800)};
+const WO=(s,v)=>WH.map(w=>`<option value="${esc(w.id)}" ${w.id==v?'selected':''}>${esc(w.name)}</option>`).join('');
+/* ---------- 云端存储（Supabase） ---------- */
+const SB_URL='https://ewljovohqmxdbiwhahmo.supabase.co',SB_KEY='sb_publishable_vUOAXXcMA6jJLHf1e3xs0Q_wLRENzVA'; // ← 改成你自己的，见 setup.sql 说明
+let S={};try{S=JSON.parse(localStorage.getItem('sbs')||'{}')}catch(e){}
+const saveS=()=>localStorage.setItem('sbs',JSON.stringify(S));
+async function auth(grant,body){const r=await fetch(SB_URL+'/auth/v1/token?grant_type='+grant,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error_description||d.msg||'登录失败');S={access:d.access_token,refresh:d.refresh_token};saveS()}
+async function refreshTok(){try{await auth('refresh_token',{refresh_token:S.refresh});return true}catch(e){S={};saveS();return false}}
+const hd=()=>({apikey:SB_KEY,Authorization:'Bearer '+S.access,'Content-Type':'application/json'});
+async function api(path,opt={}){
+  const go=()=>fetch(SB_URL+path,{...opt,headers:{...hd(),...opt.headers}});
+  let r=await go();
+  if(r.status==401){if(await refreshTok())r=await go();else{render();throw new Error('登录已过期，请重新登录')}}
+  if(!r.ok)throw new Error((await r.text()).slice(0,120));
+  return r.status==204?null:r.json().catch(()=>null);
+}
+async function load(){
+  const [a,b,w]=await Promise.all([api('/rest/v1/items?select=id,name,sku,unit,img,stock&order=name'),api('/rest/v1/logs?select=*&order=ts.desc&limit=300'),api('/rest/v1/warehouses?select=id,name,sort&order=sort,name')]);
+  WH=w;
+  if(!WH.length){WH=[{id:'0',name:'一号仓',sort:0},{id:'1',name:'二号仓',sort:1}];await api('/rest/v1/warehouses',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(WH)})}
+  items=a.map(r=>({...r,stock:r.stock||[]}));logs=b.map(r=>({...r,qty:+r.qty}));
+}
+async function put(it){
+  await api('/rest/v1/items',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:it.id,name:it.name,sku:it.sku||'',unit:it.unit||'件',img:it.img||'',stock:it.stock})});
+  if(!items.some(x=>x.id==it.id))items.push(it);
+}
+async function log(l){l.id=uid();l.ts=Date.now();await api('/rest/v1/logs',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({id:l.id,ts:l.ts,type:l.type,iid:l.iid,name:l.name,wh:String(l.wh),loc:l.loc||'',qty:l.qty,dest:l.dest||null,note:l.note||''})});logs.unshift(l)}
+async function delItem(id){await api('/rest/v1/items?id=eq.'+encodeURIComponent(id),{method:'DELETE'});items=items.filter(x=>x.id!=id);closeM();render()}
+async function upImg(d){
+  await api('/rest/v1/items?select=id&limit=1');
+  const b=await (await fetch(d)).blob(),p='img/'+uid()+'.jpg';
+  const r=await fetch(SB_URL+'/storage/v1/object/inv/'+p,{method:'POST',headers:{apikey:SB_KEY,Authorization:'Bearer '+S.access,'Content-Type':'image/jpeg'},body:b});
+  if(!r.ok)throw new Error('图片上传失败，请检查 setup.sql 是否已执行');
+  return SB_URL+'/storage/v1/object/public/inv/'+p;
+}
+async function doLogin(){try{await auth('password',{email:$('#le').value.trim(),password:$('#lp').value});await load();render()}catch(e){toast(e.message)}}
+function logout(){S={};saveS();items=[];logs=[];render()}
+function loginH(){return `<h1>仓库库存管理</h1><div class="box">${SB_URL.includes('你的项目')?'<p>还没有配置数据库：请先按说明修改文件里的 SB_URL 和 SB_KEY。</p>':''}<label>账号（邮箱）</label><input id="le" type="email" autocomplete="username"><label>密码</label><input id="lp" type="password" autocomplete="current-password" onkeydown="if(event.key=='Enter')doLogin()"><label style="display:flex;gap:8px;align-items:center;margin:-4px 0 12px;font-size:14px"><input type="checkbox" style="width:auto;margin:0" onchange="$('#lp').type=this.checked?'text':'password'">显示密码</label><button style="width:100%;padding:14px" onclick="doLogin()">登录</button></div>`}
+function adj(it,wh,loc,d){let r=it.stock.find(r=>r.wh==wh&&r.loc==loc);if(!r){r={wh,loc,qty:0};it.stock.push(r)}r.qty+=d;if(r.qty<=0)it.stock=it.stock.filter(x=>x!==r)}
+/* ---------- 仓库管理 ---------- */
+async function saveWh(w){await api('/rest/v1/warehouses',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:w.id,name:w.name,sort:w.sort||0})})}
+function whMgr(){modal(`<h2>管理仓库</h2><p class="mut" style="margin:0 0 10px">修改名称后点输入框外即保存。仓库里还有库存时不能删除，请先调拨或出库。</p>
+  ${WH.map(w=>`<div class="wrow"><input style="flex:1" value="${esc(w.name)}" onchange="renameWh('${esc(w.id)}',this.value)"><button class="ghost dng" onclick="delWh('${esc(w.id)}',this)">删除</button></div>`).join('')}
+  <label style="display:block;margin-top:12px">新增仓库</label><div class="wrow"><input id="nw" style="flex:1" placeholder="仓库名称，如 三号仓"><button onclick="addWh()">添加</button></div>
+  <button class="ghost" style="width:100%;margin-top:12px" onclick="closeM()">完成</button>`)}
+async function addWh(){const n=$('#nw').value.trim();if(!n)return toast('请输入仓库名称');if(WH.some(w=>w.name==n))return toast('已有同名仓库');
+  const w={id:'w'+uid(),name:n,sort:WH.length?Math.max(...WH.map(x=>+x.sort||0))+1:0};await saveWh(w);WH.push(w);whMgr();render();toast('已添加')}
+async function renameWh(id,v){v=v.trim();const w=WH.find(x=>x.id==id);if(!w||!v)return whMgr();if(WH.some(x=>x!==w&&x.name==v)){toast('已有同名仓库');return whMgr()}w.name=v;await saveWh(w);render();toast('已改名')}
+async function delWh(id,btn){
+  const w=WH.find(x=>x.id==id);if(!w)return;if(WH.length<=1)return toast('至少保留一个仓库');
+  await load();if(items.some(it=>it.stock.some(r=>r.wh==id&&r.qty>0)))return toast('「'+w.name+'」里还有库存，请先调拨或出库');
+  if(btn.dataset.ok!='1'){btn.dataset.ok='1';btn.textContent='再点确认';return}
+  await api('/rest/v1/warehouses?id=eq.'+encodeURIComponent(id),{method:'DELETE'});WH=WH.filter(x=>x!==w);whMgr();render();toast('已删除');
+}
+/* ---------- 导出 Excel / PDF ---------- */
+function expModal(){modal(`<h2>导出库存</h2>
+  <label>范围</label><select id="xw"><option value="all">全部仓库</option>${WH.map(w=>`<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('')}</select>
+  <label>格式</label><select id="xm"><option value="sum">按商品汇总（每个仓库一列）</option><option value="det">按货位明细（每行一个位置）</option></select>
+  <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="xi" style="width:auto;margin:0">PDF 中包含商品图片</label>
+  <div class="r2"><button onclick="doExport('csv')">导出 Excel</button><button onclick="doExport('pdf')">导出 PDF</button></div>
+  <button class="ghost" style="width:100%;margin-top:8px" onclick="closeM()">取消</button>`)}
+function expData(w,m){
+  const ws=w=='all'?WH:WH.filter(x=>x.id==w),its=[...items].sort((a,b)=>a.name.localeCompare(b.name,'zh')),rows=[];
+  if(m=='det'){
+    its.forEach(it=>ws.forEach(x=>it.stock.filter(r=>r.wh==x.id).sort((a,b)=>a.loc.localeCompare(b.loc,'zh')).forEach(r=>rows.push({c:[it.name,it.sku||'',it.unit||'',x.name,r.loc||'',r.qty],img:it.img}))));
+    return{head:['商品名称','编号/规格','单位','仓库','位置','数量'],rows};
+  }
+  its.forEach(it=>{
+    const per=ws.map(x=>{const rs=it.stock.filter(r=>r.wh==x.id);return[rs.reduce((a,r)=>a+r.qty,0),rs.map(r=>(r.loc||'未设位置')+'×'+r.qty).join('、')]});
+    const t=per.reduce((a,p)=>a+p[0],0);if(w!='all'&&!t)return;
+    rows.push({c:[it.name,it.sku||'',it.unit||'',t,...per.flat()],img:it.img});
+  });
+  return{head:['商品名称','编号/规格','单位','合计',...ws.flatMap(x=>[x.name+'数量',x.name+'位置'])],rows};
+}
+const csvCell=v=>{v=String(v??'');return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+function dl(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+async function doExport(kind){
+  if(!items.length)return toast('还没有商品可导出');
+  const w=$('#xw').value,m=$('#xm').value,withImg=$('#xi').checked,scope=w=='all'?'全部仓库':wn(w),day=new Date().toISOString().slice(0,10),{head,rows}=expData(w,m);
+  closeM();
+  if(kind=='csv'){
+    const safe=v=>typeof v=='string'&&/^[=+\-@\t\r]/.test(v)?"'"+v:v;
+    const lines=[head,...rows.map(r=>r.c)].map(r=>r.map(v=>csvCell(safe(v))).join(','));
+    dl('库存-'+scope+'-'+day+'.csv',new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));
+    return toast('已导出，可用 Excel 打开');
+  }
+  let pr=$('#pr');if(!pr){pr=document.createElement('div');pr.id='pr';document.body.appendChild(pr)}
+  pr.innerHTML=`<h2 style="margin:0 0 4px">库存清单</h2><div style="margin:0 0 10px;font-size:12px">${esc(scope)} · ${day} · 共 ${rows.length} 行</div>
+  <table><thead><tr>${withImg?'<th>图片</th>':''}${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${withImg?`<td>${r.img?`<img src="${esc(r.img)}">`:''}</td>`:''}${r.c.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const imgs=[...pr.querySelectorAll('img')];
+  await Promise.race([Promise.all(imgs.map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r}))),new Promise(r=>setTimeout(r,4000))]);
+  toast('请在打印窗口选择“另存为 PDF”');window.print();
+}
+/* ---------- 框架 ---------- */
+function render(){
+  if(!S.access){$('#nav').innerHTML='';$('#app').innerHTML=loginH();return}
+  $('#nav').innerHTML=TABS.map(([k,n])=>`<button class="${tab==k?'on':''}" onclick="tab='${k}';render();scrollTo(0,0)">${n}</button>`).join('');
+  $('#app').innerHTML={stock:vStock,move:vMove,count:vCount,log:vLog}[tab]();
+}
+function modal(h){$('#m').innerHTML=`<div class="sheet">${h}</div>`;$('#m').classList.add('on')}
+function closeM(){$('#m').classList.remove('on')}
+/* ---------- 库存 ---------- */
+function vStock(){
+  const chips=[['all','全部'],...WH.map(w=>[w.id,w.name])].map(([k,n])=>`<button class="${fw==k?'on':''}" onclick="fw='${k}';render()">${n}</button>`).join('');
+  return `<h1>库存 <button onclick="editItem()">＋ 新增商品</button></h1>
+  <div class="tools"><button class="ghost" onclick="expModal()">导出</button><button class="ghost" onclick="whMgr()">仓库</button><button class="ghost" onclick="logout()">退出</button></div>
+  <input id="sq" placeholder="搜索名称 / 编号 / 位置" value="${esc(q)}" oninput="q=this.value;$('#list').innerHTML=listH()">
+  <div class="chips">${chips}</div><div id="list">${listH()}</div>`;
+}
+function listH(){
+  const k=q.toLowerCase(),L=items.filter(it=>(fw=='all'||tot(it,fw)>0)&&(!k||(it.name+' '+(it.sku||'')+' '+it.stock.map(r=>r.loc).join(' ')).toLowerCase().includes(k))).sort((a,b)=>a.name.localeCompare(b.name,'zh'));
+  if(!L.length)return `<p class="mut" style="text-align:center;padding:30px 0">${items.length?'没有匹配的商品':'还没有商品，点右上角“新增商品”开始'}</p>`;
+  return L.map(it=>`<div class="card" onclick="detail('${it.id}')"><div class="th">${it.img?`<img src="${esc(it.img)}">`:'📦'}</div><div class="bd"><b>${esc(it.name)}</b> <small>${esc(it.sku||'')}</small>
+  ${WH.map(w=>{const rs=it.stock.filter(r=>r.wh==w.id);return rs.length?`<div class="wl"><span class="tag">${esc(w.name)}</span><b>${tot(it,w.id)}</b>${esc(it.unit)} <em>${rs.map(r=>esc(r.loc||'未设位置')+'×'+r.qty).join('、')}</em></div>`:''}).join('')||'<div class="mut">无库存</div>'}</div></div>`).join('');
+}
+function detail(id){
+  const it=items.find(x=>x.id==id);if(!it)return;
+  modal(`${it.img?`<img class="big" src="${esc(it.img)}">`:''}<h2>${esc(it.name)}</h2><div class="mut">${esc(it.sku||'')} 　合计 ${tot(it)}${esc(it.unit)}</div>
+  ${it.stock.length?`<table>${[...it.stock].sort((a,b)=>String(a.wh).localeCompare(String(b.wh))||a.loc.localeCompare(b.loc)).map(r=>`<tr><td>${esc(wn(r.wh))}</td><td>${esc(r.loc||'未设位置')}</td><td class="r"><b>${r.qty}</b> ${esc(it.unit)}</td></tr>`).join('')}</table>`:'<p class="mut">暂无库存</p>'}
+  <button class="ghost" style="width:100%;margin-bottom:8px" onclick="itemLog('${id}')">查看出入库记录</button>
+  <div class="r3"><button style="background:var(--in);color:#fff" onclick="goMove('${id}','in')">入库</button><button style="background:var(--out);color:#fff" onclick="goMove('${id}','out')">出库</button><button style="background:var(--mv);color:#fff" onclick="goMove('${id}','move')">调拨</button></div>
+  <div class="r2"><button class="ghost" onclick="editItem('${id}')">编辑</button><button class="ghost dng" onclick="this.textContent='再点一次确认删除';this.onclick=()=>delItem('${id}')">删除</button></div>`);
+}
+function editItem(id){
+  const it=id?items.find(x=>x.id==id):null;tmpImg=it?.img||'';
+  modal(`<h2>${it?'编辑商品':'新增商品'}</h2>
+  <label class="ph" id="pv">${tmpImg?`<img src="${esc(tmpImg)}">`:'📷 拍照 / 选择图片'}<input type="file" accept="image/*" hidden onchange="pick(this)"></label>
+  <label>商品名称 *</label><input id="en" value="${esc(it?.name)}">
+  <div class="two"><div><label>编号 / 规格</label><input id="es" value="${esc(it?.sku)}"></div><div><label>单位</label><input id="eu" value="${esc(it?.unit||'件')}"></div></div>
+  ${it?'':`<label>初始库存（可不填）</label><div class="two"><select id="ew">${WO(0,0)}</select><input id="el" placeholder="位置，如 A区-3架-2层"></div><input id="eq" type="number" inputmode="decimal" placeholder="数量">`}
+  <div class="r2"><button class="ghost" onclick="closeM()">取消</button><button onclick="saveEdit('${id||''}')">保存</button></div>`);
+}
+function comp(f){return new Promise(r=>{const im=new Image();im.onload=()=>{const s=Math.min(1,480/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);r(c.toDataURL('image/jpeg',.72))};im.src=URL.createObjectURL(f)})}
+async function pick(inp){const f=inp.files[0];if(!f)return;tmpImg=await comp(f);$('#pv').innerHTML=`<img src="${tmpImg}"><input type="file" accept="image/*" hidden onchange="pick(this)">`}
+async function saveEdit(id){
+  const name=$('#en').value.trim();if(!name)return toast('请填写商品名称');
+  const it=id?items.find(x=>x.id==id):{id:uid(),stock:[]};
+  let img=tmpImg;if(img.startsWith('data:')){toast('正在上传图片…');img=await upImg(img)}
+  Object.assign(it,{name,sku:$('#es').value.trim(),unit:$('#eu').value.trim()||'件',img});
+  const n=id?0:+$('#eq').value;
+  if(n>0){const wh=$('#ew').value,loc=$('#el').value.trim();adj(it,wh,loc,n);await put(it);await log({type:'in',iid:it.id,name,wh,loc,qty:n,note:'初始库存'})}else await put(it);
+  closeM();toast('已保存');render();
+}
+/* ---------- 出入库 ---------- */
+function setItem(id){mv.item=id;const it=items.find(x=>x.id==id);mv.src=it&&it.stock[0]?it.stock[0].wh+'|'+it.stock[0].loc:''}
+function goMove(id,t){mv.type=t;setItem(id);tab='move';closeM();render();scrollTo(0,0)}
+function itemOpts(f){const k=(f||'').toLowerCase();return '<option value="">选择商品…</option>'+items.filter(i=>!k||(i.name+(i.sku||'')).toLowerCase().includes(k)||i.id==mv.item).sort((a,b)=>a.name.localeCompare(b.name,'zh')).map(i=>`<option value="${i.id}" ${i.id==mv.item?'selected':''}>${esc(i.name)}${i.sku?'（'+esc(i.sku)+'）':''}</option>`).join('')}
+function vMove(){
+  const it=items.find(x=>x.id==mv.item),t=mv.type,dw=t=='in'?dflt(mv.wh,0):dflt(mv.tw,1);
+  const locs=[...new Set(items.flatMap(i=>i.stock.filter(r=>r.wh==dw&&r.loc).map(r=>r.loc)))];
+  const src=it?it.stock.map(r=>`<option value="${r.wh}|${esc(r.loc)}" ${mv.src==r.wh+'|'+r.loc?'selected':''}>${esc(wn(r.wh))} · ${esc(r.loc||'未设位置')}（现有 ${r.qty}）</option>`).join(''):'';
+  return `<h1>出入库</h1><div class="seg">${Object.entries(TY).filter(([k])=>k!='count').map(([k,n])=>`<button data-t="${k}" class="${t==k?'on':''}" onclick="mv.type='${k}';render()">${n}</button>`).join('')}</div>
+  <div class="box"><label>商品</label><input placeholder="输入关键字筛选商品" oninput="$('#mi').innerHTML=itemOpts(this.value)" style="margin-bottom:4px">
+  <select id="mi" onchange="setItem(this.value);render()">${itemOpts()}</select>
+  ${t=='in'?`<div class="two"><div><label>入库仓库</label><select onchange="mv.wh=this.value;render()">${WO(0,dflt(mv.wh,0))}</select></div><div><label>放置位置</label><input list="dl" value="${esc(mv.loc)}" oninput="mv.loc=this.value" placeholder="如 A-3-2"></div></div>`
+  :`<label>${t=='out'?'从哪里出库':'从哪里调出'}</label><select onchange="mv.src=this.value">${src||'<option value="">（该商品暂无库存）</option>'}</select>`}
+  ${t=='move'?`<div class="two"><div><label>调入仓库</label><select onchange="mv.tw=this.value;render()">${WO(0,dflt(mv.tw,1))}</select></div><div><label>调入位置</label><input list="dl" value="${esc(mv.tloc)}" oninput="mv.tloc=this.value" placeholder="如 B-1-4"></div></div>`:''}
+  <datalist id="dl">${locs.map(l=>`<option value="${esc(l)}">`).join('')}</datalist>
+  <label>数量${it?'（'+esc(it.unit)+'）':''}</label><input type="number" inputmode="decimal" value="${esc(mv.qty)}" oninput="mv.qty=this.value" placeholder="0">
+  <label>备注（可选）</label><input value="${esc(mv.note)}" oninput="mv.note=this.value" placeholder="供应商 / 客户 / 原因">
+  <button style="width:100%;padding:14px;background:var(--${t})" onclick="submitMove()">确认${TY[t]}</button></div>`;
+}
+async function submitMove(){
+  const it=items.find(x=>x.id==mv.item),n=+mv.qty,t=mv.type,note=mv.note.trim();
+  if(!it)return toast('请先选择商品');if(!(n>0))return toast('请输入数量');
+  if(t=='in'){const wh=dflt(mv.wh,0),loc=mv.loc.trim();adj(it,wh,loc,n);await put(it);await log({type:'in',iid:it.id,name:it.name,wh,loc,qty:n,note})}
+  else{
+    const [w,...l]=mv.src.split('|'),wh=w,loc=l.join('|'),r=it.stock.find(r=>r.wh==wh&&r.loc==loc);
+    if(!r)return toast('该商品没有可出库的库存');if(n>r.qty)return toast('库存不足，现有 '+r.qty);
+    if(t=='out'){adj(it,wh,loc,-n);await put(it);await log({type:'out',iid:it.id,name:it.name,wh,loc,qty:-n,note})}
+    else{const tw=dflt(mv.tw,1),tl=mv.tloc.trim();if(tw==wh&&tl==loc)return toast('调入位置与来源相同');
+      adj(it,wh,loc,-n);adj(it,tw,tl,n);await put(it);await log({type:'move',iid:it.id,name:it.name,wh,loc,qty:n,dest:{wh:tw,loc:tl},note})}
+  }
+  mv.qty='';mv.note='';toast(TY[t]+'成功');render();
+}
+/* ---------- 盘点 ---------- */
+function vCount(){
+  const rows=items.flatMap(it=>it.stock.filter(r=>r.wh==dflt(cw,0)).map(r=>({it,r}))).sort((a,b)=>a.r.loc.localeCompare(b.r.loc,'zh')||a.it.name.localeCompare(b.it.name,'zh'));
+  return `<h1>盘点</h1><div class="chips">${WH.map(w=>`<button class="${w.id==dflt(cw,0)?'on':''}" onclick="cw='${esc(w.id)}';render()">${esc(w.name)}</button>`).join('')}</div>
+  <div class="note">按位置排序。填写实际清点的数量，留空表示不盘该项；提交后差异会自动调整库存并记入记录。</div>
+  ${rows.map(({it,r})=>`<div class="card"><div class="th">${it.img?`<img src="${esc(it.img)}">`:'📦'}</div><div class="bd"><b>${esc(it.name)}</b><div class="mut">${esc(r.loc||'未设位置')} · 账面 ${r.qty}${esc(it.unit)}</div></div>
+  <div class="cnt" style="align-self:center"><input type="number" inputmode="decimal" data-k="${it.id}|${esc(r.loc)}" data-s="${r.qty}" placeholder="${r.qty}" oninput="this.parentNode.classList.toggle('d',this.value!==''&&+this.value!=+this.dataset.s)"></div></div>`).join('')||`<p class="mut" style="text-align:center;padding:30px 0">${esc(wn(dflt(cw,0)))}暂无库存</p>`}
+  ${rows.length?`<button style="width:100%;padding:14px" onclick="submitCount()">提交盘点</button>`:''}`;
+}
+async function submitCount(){
+  let n=0,c=0;
+  for(const el of document.querySelectorAll('input[data-k]')){
+    if(el.value==='')continue;c++;const v=+el.value,s=+el.dataset.s,d=v-s;if(!d||v<0)continue;
+    const [id,...l]=el.dataset.k.split('|'),loc=l.join('|'),it=items.find(x=>x.id==id);if(!it)continue;
+    adj(it,dflt(cw,0),loc,d);await put(it);await log({type:'count',iid:id,name:it.name,wh:dflt(cw,0),loc,qty:d,note:`账面${s}→实盘${v}`});n++;
+  }
+  toast(!c?'还没有填写盘点数量':n?`盘点完成，调整了 ${n} 项差异`:`已盘 ${c} 项，账实相符`);render();
+}
+/* ---------- 记录 ---------- */
+var lq='';
+function logRow(l){return `<div class="lg"><div><b>${esc(l.name)}</b> <span class="tag">${TY[l.type]}</span><div class="mut" style="font-size:13px">${esc(wn(l.wh))} ${esc(l.loc||'')}${l.dest?` → ${esc(wn(l.dest.wh))} ${esc(l.dest.loc||'')}`:''}${l.note?' · '+esc(l.note):''}</div>
+  <div class="mut" style="font-size:12px">${new Date(l.ts).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</div></div><div class="q ${l.type}">${l.qty>0&&l.type!='move'?'+':''}${l.qty}</div></div>`}
+function logListH(){
+  const k=lq.trim().toLowerCase();
+  const L=logs.filter(l=>(lt=='all'||l.type==lt)&&(!k||(l.name+' '+wn(l.wh)+' '+(l.loc||'')+' '+(l.dest?wn(l.dest.wh)+' '+(l.dest.loc||''):'')+' '+(l.note||'')).toLowerCase().includes(k))).slice(0,300);
+  return L.map(logRow).join('')||'<p class="mut" style="text-align:center;padding:30px 0">没有找到记录</p>';
+}
+function vLog(){
+  return `<h1>出入库记录</h1><input placeholder="搜索商品名称 / 位置 / 备注" value="${esc(lq)}" oninput="lq=this.value;$('#loglist').innerHTML=logListH()">
+  <div class="chips">${[['all','全部'],...Object.entries(TY)].map(([k,n])=>`<button class="${lt==k?'on':''}" onclick="lt='${k}';render()">${n}</button>`).join('')}</div>
+  <div id="loglist">${logListH()}</div><p class="mut" style="font-size:12.5px;text-align:center">这里只搜索最近 300 条；想看某个商品的全部记录，请在库存页点该商品，再点“查看出入库记录”。</p>`;
+}
+async function itemLog(id){
+  const it=items.find(x=>x.id==id);if(!it)return;
+  modal(`<div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><button class="ghost" onclick="detail('${id}')">← 返回</button><h2 style="margin:0;font-size:17px">${esc(it.name)} 的记录</h2></div><div id="il" class="mut" style="text-align:center;padding:20px">加载中…</div>`);
+  const r=await api('/rest/v1/logs?select=*&iid=eq.'+encodeURIComponent(id)+'&order=ts.desc&limit=200');
+  const el=$('#il');if(!el)return;
+  el.className='';el.style.cssText='';
+  el.innerHTML=r.length?r.map(l=>logRow({...l,qty:+l.qty})).join(''):'<p class="mut" style="text-align:center;padding:20px">这个商品还没有记录</p>';
+}
+/* ---------- 启动 ---------- */
+const quiet=()=>!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName)&&!$('#m').classList.contains('on');
+window.onunhandledrejection=e=>{toast(String(e.reason?.message||e.reason));if(S.access)load().then(render).catch(()=>{})};
+render();
+if(S.access)load().then(render).catch(e=>toast(e.message));
+const sync=()=>{if(S.access&&quiet())load().then(()=>quiet()&&render()).catch(()=>{})};
+setInterval(sync,20000);document.addEventListener('visibilitychange',()=>!document.hidden&&sync());
+</script></body></html>
