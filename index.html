@@ -87,7 +87,7 @@ async function put(it){
   if(!items.some(x=>x.id==it.id))items.push(it);
 }
 async function log(l){l.id=uid();l.ts=Date.now();await api('/rest/v1/logs',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({id:l.id,ts:l.ts,type:l.type,iid:l.iid,name:l.name,wh:String(l.wh),loc:l.loc||'',qty:l.qty,dest:l.dest||null,note:l.note||''})});logs.unshift(l)}
-async function delItem(id){await api('/rest/v1/items?id=eq.'+encodeURIComponent(id),{method:'DELETE'});items=items.filter(x=>x.id!=id);closeM();render()}
+async function delItem(id){const it=items.find(x=>x.id==id);await api('/rest/v1/items?id=eq.'+encodeURIComponent(id),{method:'DELETE'});items=items.filter(x=>x.id!=id);closeM();render();if(it)delImgs([it.img])}
 async function upImg(d){
   await api('/rest/v1/items?select=id&limit=1');
   const b=await (await fetch(d)).blob(),p='img/'+uid()+'.jpg';
@@ -153,6 +153,55 @@ async function doExport(kind){
   await Promise.race([Promise.all(imgs.map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r}))),new Promise(r=>setTimeout(r,4000))]);
   toast('请在打印窗口选择“另存为 PDF”');window.print();
 }
+/* ---------- 清理 ---------- */
+async function delImgs(urls){
+  const ps=urls.filter(Boolean).map(u=>u.split('/storage/v1/object/public/inv/')[1]||'').filter(Boolean);
+  if(!ps.length)return;
+  try{await api('/storage/v1/object/inv',{method:'DELETE',body:JSON.stringify({prefixes:ps})})}catch(e){}
+}
+const cutoff=m=>{const d=new Date();d.setMonth(d.getMonth()-m);return d.getTime()};
+function cleanModal(){modal(`<h2>清理数据</h2>
+  <p class="mut" style="margin:0 0 12px">清理只删除历史记录和多余图片，<b>不会改变当前的库存数量</b>。删除后无法恢复，建议先导出备份。</p>
+  <div class="box" style="margin-bottom:12px"><b>① 旧的出入库记录</b>
+    <label style="display:block;margin-top:8px">删除多久以前的记录</label>
+    <select id="cm"><option value="12">12 个月以前</option><option value="6">6 个月以前</option><option value="3">3 个月以前</option></select>
+    <div class="r2"><button class="ghost" onclick="oldLogs('export')">先导出这些记录</button><button class="ghost dng" onclick="oldLogs('del',this)">删除这些记录</button></div>
+    <div id="cmsg" class="mut" style="font-size:13px;margin-top:8px"></div></div>
+  <div class="box"><b>② 未使用的图片</b>
+    <p class="mut" style="margin:6px 0 10px">商品被删除或换图后，旧图片可能还留在存储里占空间。只会处理一天前上传、且没有被任何商品使用的图片。</p>
+    <button class="ghost" style="width:100%" onclick="scanImgs()">检查未使用的图片</button><div id="imsg" class="mut" style="font-size:13px;margin-top:8px"></div></div>
+  <button class="ghost" style="width:100%;margin-top:12px" onclick="closeM()">关闭</button>`)}
+async function oldLogs(mode,btn){
+  const cut=cutoff(+$('#cm').value),msg=$('#cmsg');msg.textContent='查询中…';
+  let rows=[];
+  for(let off=0;;off+=1000){const r=await api('/rest/v1/logs?select='+(mode=='export'?'*':'id')+'&ts=lt.'+cut+'&order=ts.asc&limit=1000&offset='+off);rows=rows.concat(r);if(r.length<1000)break}
+  if(!rows.length){msg.textContent='这个时间以前没有记录。';return}
+  if(mode=='export'){
+    const head=['时间','类型','商品','仓库','位置','调入仓库','调入位置','数量','备注'],safe=v=>typeof v=='string'&&/^[=+\-@\t\r]/.test(v)?"'"+v:v;
+    const lines=[head,...rows.map(l=>[new Date(l.ts).toLocaleString('zh-CN'),TY[l.type]||l.type,l.name,wn(l.wh),l.loc||'',l.dest?wn(l.dest.wh):'',l.dest?(l.dest.loc||''):'',+l.qty,l.note||''])].map(r=>r.map(v=>csvCell(safe(v))).join(','));
+    dl('出入库记录-'+new Date().toISOString().slice(0,10)+'.csv',new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));
+    msg.textContent='已导出 '+rows.length+' 条，可用 Excel 打开。';return;
+  }
+  if(btn.dataset.ok!='1'){btn.dataset.ok='1';btn.textContent='再点确认（共 '+rows.length+' 条）';msg.textContent='还没导出的话，请先点“先导出这些记录”保存一份。';return}
+  await api('/rest/v1/logs?ts=lt.'+cut,{method:'DELETE'});await load();render();
+  btn.dataset.ok='';btn.textContent='删除这些记录';msg.textContent='已删除 '+rows.length+' 条记录。';
+}
+async function scanImgs(){
+  const msg=$('#imsg');msg.textContent='检查中…';await load();
+  let files=[];
+  for(let off=0;;off+=1000){const r=await api('/storage/v1/object/list/inv',{method:'POST',body:JSON.stringify({prefix:'img',limit:1000,offset:off,sortBy:{column:'name',order:'asc'}})});files=files.concat(r.filter(f=>f.id));if(r.length<1000)break}
+  const used=new Set(items.map(i=>i.img).filter(Boolean).map(u=>u.split('/storage/v1/object/public/inv/')[1]));
+  const orph=files.filter(f=>!used.has('img/'+f.name)&&Date.now()-new Date(f.created_at||0)>864e5);
+  if(!orph.length){msg.textContent='共 '+files.length+' 张图片，没有发现可清理的。';return}
+  const mb=(orph.reduce((a,f)=>a+(f.metadata?.size||0),0)/1048576).toFixed(1);
+  msg.innerHTML='共 '+files.length+' 张图片，其中 <b>'+orph.length+'</b> 张未被使用（约 '+mb+' MB）。<button class="ghost dng" style="width:100%;margin-top:8px" id="dimg">删除这 '+orph.length+' 张</button>';
+  $('#dimg').onclick=async function(){
+    if(this.dataset.ok!='1'){this.dataset.ok='1';this.textContent='再点一次确认删除';return}
+    const ps=orph.map(f=>'img/'+f.name);
+    for(let i=0;i<ps.length;i+=100)await api('/storage/v1/object/inv',{method:'DELETE',body:JSON.stringify({prefixes:ps.slice(i,i+100)})});
+    msg.textContent='已删除 '+ps.length+' 张未使用的图片。';
+  };
+}
 /* ---------- 框架 ---------- */
 function render(){
   if(!S.access){$('#nav').innerHTML='';$('#app').innerHTML=loginH();return}
@@ -165,7 +214,7 @@ function closeM(){$('#m').classList.remove('on')}
 function vStock(){
   const chips=[['all','全部'],...WH.map(w=>[w.id,w.name])].map(([k,n])=>`<button class="${fw==k?'on':''}" onclick="fw='${k}';render()">${n}</button>`).join('');
   return `<h1>库存 <button onclick="editItem()">＋ 新增商品</button></h1>
-  <div class="tools"><button class="ghost" onclick="expModal()">导出</button><button class="ghost" onclick="whMgr()">仓库</button><button class="ghost" onclick="logout()">退出</button></div>
+  <div class="tools"><button class="ghost" onclick="expModal()">导出</button><button class="ghost" onclick="whMgr()">仓库</button><button class="ghost" onclick="cleanModal()">清理</button><button class="ghost" onclick="logout()">退出</button></div>
   <input id="sq" placeholder="搜索名称 / 编号 / 位置" value="${esc(q)}" oninput="q=this.value;$('#list').innerHTML=listH()">
   <div class="chips">${chips}</div><div id="list">${listH()}</div>`;
 }
@@ -197,10 +246,11 @@ async function pick(inp){const f=inp.files[0];if(!f)return;tmpImg=await comp(f);
 async function saveEdit(id){
   const name=$('#en').value.trim();if(!name)return toast('请填写商品名称');
   const it=id?items.find(x=>x.id==id):{id:uid(),stock:[]};
-  let img=tmpImg;if(img.startsWith('data:')){toast('正在上传图片…');img=await upImg(img)}
+  const oldImg=it.img;let img=tmpImg;if(img.startsWith('data:')){toast('正在上传图片…');img=await upImg(img)}
   Object.assign(it,{name,sku:$('#es').value.trim(),unit:$('#eu').value.trim()||'件',img});
   const n=id?0:+$('#eq').value;
   if(n>0){const wh=$('#ew').value,loc=$('#el').value.trim();adj(it,wh,loc,n);await put(it);await log({type:'in',iid:it.id,name,wh,loc,qty:n,note:'初始库存'})}else await put(it);
+  if(oldImg&&oldImg!==it.img)delImgs([oldImg]);
   closeM();toast('已保存');render();
 }
 /* ---------- 出入库 ---------- */
