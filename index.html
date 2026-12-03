@@ -34,7 +34,7 @@ nav button.on{color:var(--pri);border-top-color:var(--pri)}
 .seg button.on[data-t=in]{background:var(--in);color:#fff}.seg button.on[data-t=out]{background:var(--out);color:#fff}.seg button.on[data-t=move]{background:var(--mv);color:#fff}
 .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
 .lg{display:flex;justify-content:space-between;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:6px}
-.q{font-weight:700;font-size:17px;white-space:nowrap}.q.in{color:var(--in)}.q.out{color:var(--out)}.q.move{color:var(--mv)}.q.count{color:var(--pri)}
+.q{font-weight:700;font-size:17px;white-space:nowrap}.q.in{color:var(--in)}.q.out{color:var(--out)}.q.move{color:var(--mv)}.q.count{color:var(--pri)}.q.del{color:var(--out)}
 #m{display:none;position:fixed;inset:0;background:#0008;z-index:20;align-items:flex-end;justify-content:center}#m.on{display:flex}
 .sheet{background:var(--card);width:100%;max-width:720px;max-height:92%;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px))}
 .big{width:100%;max-height:260px;object-fit:contain;border-radius:12px;background:var(--bg)}
@@ -55,11 +55,15 @@ table{width:100%;border-collapse:collapse;margin:8px 0 12px}td{padding:8px 4px;b
 <div id="app"></div><nav id="nav"></nav><div id="m" onclick="if(event.target==this)closeM()"></div><div id="t"></div>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let WH=[];const wn=id=>(WH.find(w=>w.id==id)||{name:'（已删除的仓库）'}).name,dflt=(v,k)=>WH.some(w=>w.id==v)?v:(WH[k]||WH[0]||{}).id,TY={in:'入库',out:'出库',move:'调拨',count:'盘点'},TABS=[['stock','库存'],['move','出入库'],['count','盘点'],['log','记录']];
+let WH=[];const wn=id=>(WH.find(w=>w.id==id)||{name:'（已删除的仓库）'}).name,dflt=(v,k)=>WH.some(w=>w.id==v)?v:(WH[k]||WH[0]||{}).id,TY={in:'入库',out:'出库',move:'调拨',count:'盘点',del:'删除'},TABS=[['stock','库存'],['buy','进货'],['sale','销售'],['count','盘点'],['log','记录']];
 let items=[],logs=[],db=null,tab='stock',fw='all',q='',lt='all',cw='',tmpImg='';
-let mv={type:'in',item:'',wh:'',loc:'',src:'',tw:'',tloc:'',qty:'',note:''};
+let mv={type:'in',item:'',unit:'',wh:'',loc:'',src:'',tw:'',tloc:'',qty:'',note:''};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const tot=(it,w)=>it.stock.filter(r=>w==null||r.wh==w).reduce((a,r)=>a+r.qty,0);
+/* 每个位置可以有自己的单位（r.unit），没有就沿用商品单位 */
+const ru=(it,r)=>r.unit||it.unit,rk=(it,r)=>r.wh+'|'+r.loc+'|'+ru(it,r),findRow=(it,key)=>it.stock.find(r=>rk(it,r)==key);
+const tg=(it,rs)=>{const g={};rs.forEach(r=>{const u=ru(it,r);g[u]=(g[u]||0)+r.qty});return Object.entries(g).map(([u,q])=>q+u).join(' + ')||('0'+it.unit)};
+const tots=(it,w)=>tg(it,it.stock.filter(r=>w==null||r.wh==w)),tcell=(it,rs)=>rs.every(r=>ru(it,r)==it.unit)?rs.reduce((a,r)=>a+r.qty,0):tg(it,rs);
 const toast=m=>{const t=$('#t');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),1800)};
 const WO=(s,v)=>WH.map(w=>`<option value="${esc(w.id)}" ${w.id==v?'selected':''}>${esc(w.name)}</option>`).join('');
 /* ---------- 云端存储（Supabase） ---------- */
@@ -77,8 +81,8 @@ async function api(path,opt={}){
   return r.status==204?null:r.json().catch(()=>null);
 }
 async function load(){
-  const [a,b,w]=await Promise.all([api('/rest/v1/items?select=id,name,sku,unit,img,stock&order=name'),api('/rest/v1/logs?select=*&order=ts.desc&limit=300'),api('/rest/v1/warehouses?select=id,name,sort&order=sort,name')]);
-  WH=w;
+  const [a,b,w,cu,sa]=await Promise.all([api('/rest/v1/items?select=id,name,sku,unit,img,stock&order=name'),api('/rest/v1/logs?select=*&order=ts.desc&limit=300'),api('/rest/v1/warehouses?select=id,name,sort&order=sort,name'),api('/rest/v1/customers?select=*&order=name'),api('/rest/v1/sales?select=*&order=ts.desc&limit=200')]);
+  WH=w;customers=cu;sales=sa.map(r=>({...r,total:+r.total}));
   if(!WH.length){WH=[{id:'0',name:'一号仓',sort:0},{id:'1',name:'二号仓',sort:1}];await api('/rest/v1/warehouses',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(WH)})}
   items=a.map(r=>({...r,stock:r.stock||[]}));logs=b.map(r=>({...r,qty:+r.qty}));
 }
@@ -98,7 +102,7 @@ async function upImg(d){
 async function doLogin(){try{await auth('password',{email:$('#le').value.trim(),password:$('#lp').value});await load();render()}catch(e){toast(e.message)}}
 function logout(){S={};saveS();items=[];logs=[];render()}
 function loginH(){return `<h1>仓库库存管理</h1><div class="box">${SB_URL.includes('你的项目')?'<p>还没有配置数据库：请先按说明修改文件里的 SB_URL 和 SB_KEY。</p>':''}<label>账号（邮箱）</label><input id="le" type="email" autocomplete="username"><label>密码</label><input id="lp" type="password" autocomplete="current-password" onkeydown="if(event.key=='Enter')doLogin()"><label style="display:flex;gap:8px;align-items:center;margin:-4px 0 12px;font-size:14px"><input type="checkbox" style="width:auto;margin:0" onchange="$('#lp').type=this.checked?'text':'password'">显示密码</label><button style="width:100%;padding:14px" onclick="doLogin()">登录</button></div>`}
-function adj(it,wh,loc,d){let r=it.stock.find(r=>r.wh==wh&&r.loc==loc);if(!r){r={wh,loc,qty:0};it.stock.push(r)}r.qty+=d;if(r.qty<=0)it.stock=it.stock.filter(x=>x!==r)}
+function adj(it,wh,loc,d,u){u=u||it.unit;let r=it.stock.find(x=>x.wh==wh&&x.loc==loc&&(x.unit||it.unit)==u);if(!r){r={wh,loc,qty:0};if(u!=it.unit)r.unit=u;it.stock.push(r)}r.qty+=d;if(r.qty<=0)it.stock=it.stock.filter(x=>x!==r)}
 /* ---------- 仓库管理 ---------- */
 async function saveWh(w){await api('/rest/v1/warehouses',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:w.id,name:w.name,sort:w.sort||0})})}
 function whMgr(){modal(`<h2>管理仓库</h2><p class="mut" style="margin:0 0 10px">修改名称后点输入框外即保存。仓库里还有库存时不能删除，请先调拨或出库。</p>
@@ -124,13 +128,13 @@ function expModal(){modal(`<h2>导出库存</h2>
 function expData(w,m){
   const ws=w=='all'?WH:WH.filter(x=>x.id==w),its=[...items].sort((a,b)=>a.name.localeCompare(b.name,'zh')),rows=[];
   if(m=='det'){
-    its.forEach(it=>ws.forEach(x=>it.stock.filter(r=>r.wh==x.id).sort((a,b)=>a.loc.localeCompare(b.loc,'zh')).forEach(r=>rows.push({c:[it.name,it.sku||'',it.unit||'',x.name,r.loc||'',r.qty],img:it.img}))));
+    its.forEach(it=>ws.forEach(x=>it.stock.filter(r=>r.wh==x.id).sort((a,b)=>a.loc.localeCompare(b.loc,'zh')).forEach(r=>rows.push({c:[it.name,it.sku||'',ru(it,r),x.name,r.loc||'',r.qty],img:it.img}))));
     return{head:['商品名称','编号/规格','单位','仓库','位置','数量'],rows};
   }
   its.forEach(it=>{
-    const per=ws.map(x=>{const rs=it.stock.filter(r=>r.wh==x.id);return[rs.reduce((a,r)=>a+r.qty,0),rs.map(r=>(r.loc||'未设位置')+'×'+r.qty).join('、')]});
-    const t=per.reduce((a,p)=>a+p[0],0);if(w!='all'&&!t)return;
-    rows.push({c:[it.name,it.sku||'',it.unit||'',t,...per.flat()],img:it.img});
+    const per=ws.map(x=>{const rs=it.stock.filter(r=>r.wh==x.id);return[tcell(it,rs),rs.map(r=>(r.loc||'未设位置')+'×'+r.qty+ru(it,r)).join('、')]});
+    if(w!='all'&&!ws.some(x=>it.stock.some(r=>r.wh==x.id)))return;
+    rows.push({c:[it.name,it.sku||'',it.unit||'',tcell(it,it.stock.filter(r=>ws.some(x=>x.id==r.wh))),...per.flat()],img:it.img});
   });
   return{head:['商品名称','编号/规格','单位','合计',...ws.flatMap(x=>[x.name+'数量',x.name+'位置'])],rows};
 }
@@ -202,11 +206,181 @@ async function scanImgs(){
     msg.textContent='已删除 '+ps.length+' 张未使用的图片。';
   };
 }
+/* ---------- 销售 / 进货 / 客户 / 对账 ---------- */
+var customers=[],sales=[],sv='new',today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+var blankL=()=>({iid:'',src:'',qty:'',price:''}),sl={cid:'',date:today(),note:'',lines:[blankL()]},st={month:today().slice(0,7),cid:'all'},blankP=wh=>({name:'',qty:'',unit:'',wh:wh||'',loc:'',iid:''}),pl=[blankP()],pnote='';
+const fm=n=>(+n||0).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fdate=ts=>{const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const cname=s=>(customers.find(c=>c.id==s.cid)||{}).name||s.cname;
+const norm=s=>String(s||'').trim().toLowerCase();
+function csvOut(name,rows){const safe=v=>typeof v=='string'&&/^[=+\-@\t\r]/.test(v)?"'"+v:v;dl(name,new Blob(['\ufeff'+rows.map(r=>r.map(v=>csvCell(safe(v))).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}))}
+function printDoc(h){let pr=$('#pr');if(!pr){pr=document.createElement('div');pr.id='pr';document.body.appendChild(pr)}pr.innerHTML=h;toast('请在打印窗口选择“另存为 PDF”');window.print()}
+const post=(path,body,merge)=>api(path,{method:'POST',headers:{Prefer:(merge?'resolution=merge-duplicates,':'')+'return=minimal'},body:JSON.stringify(body)});
+
+/* ----- 销售：开单 ----- */
+function vSale(){return `<h1>销售</h1><div class="chips">${[['new','开单'],['list','单据'],['cust','客户'],['stmt','对账']].map(([k,n])=>`<button class="${sv==k?'on':''}" onclick="sv='${k}';render()">${n}</button>`).join('')}</div>`+({new:saleNew,list:saleList,cust:custView,stmt:stmtView}[sv])()}
+const slTotal=()=>sl.lines.reduce((a,l)=>a+(+l.qty||0)*(+l.price||0),0);
+const slSum=()=>{$('#stot').textContent=fm(slTotal())};
+function slItem(i,v){
+  const l=sl.lines[i],it=items.find(x=>x.id==v);l.iid=v;l.src=it&&it.stock[0]?rk(it,it.stock[0]):'';
+  const last=sales.filter(s=>s.cid==sl.cid).flatMap(s=>s.lines).find(x=>x.iid==v);if(last)l.price=last.price;render();
+}
+function slLine(l,i){
+  const it=items.find(x=>x.id==l.iid),sr=it&&findRow(it,l.src),lu=it?(sr?ru(it,sr):it.unit):'';
+  const src=it?it.stock.map(r=>`<option value="${esc(rk(it,r))}" ${l.src==rk(it,r)?'selected':''}>${esc(wn(r.wh))} · ${esc(r.loc||'未设位置')}（${r.qty}${esc(ru(it,r))}）</option>`).join(''):'';
+  return `<div class="card" style="display:block"><select onchange="slItem(${i},this.value)"><option value="">选择商品…</option>${items.filter(x=>tot(x)>0||x.id==l.iid).map(x=>`<option value="${esc(x.id)}" ${x.id==l.iid?'selected':''}>${esc(x.name)}${x.sku?'（'+esc(x.sku)+'）':''}</option>`).join('')}</select>
+  ${it?`<select onchange="sl.lines[${i}].src=this.value">${src||'<option value="">（无库存）</option>'}</select>`:''}
+  <div class="two"><input type="number" inputmode="decimal" placeholder="数量${it?'（'+esc(lu)+'）':''}" value="${esc(l.qty)}" oninput="sl.lines[${i}].qty=this.value;slSum()"><input type="number" inputmode="decimal" placeholder="单价" value="${esc(l.price)}" oninput="sl.lines[${i}].price=this.value;slSum()"></div>
+  ${sl.lines.length>1?`<button class="ghost dng" onclick="sl.lines.splice(${i},1);render()">删除这一行</button>`:''}</div>`;
+}
+function saleNew(){
+  if(!customers.length)return `<div class="box"><p>还没有客户，请先添加客户。</p><button onclick="sv='cust';render();custEdit()">＋ 添加客户</button></div>`;
+  return `<div class="box"><label>客户</label><select onchange="sl.cid=this.value"><option value="">选择客户…</option>${customers.map(c=>`<option value="${esc(c.id)}" ${c.id==sl.cid?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
+  <label>日期</label><input type="date" value="${sl.date}" onchange="sl.date=this.value">
+  ${sl.lines.map(slLine).join('')}
+  <button class="ghost" style="width:100%;margin-bottom:10px" onclick="sl.lines.push(blankL());render()">＋ 添加商品</button>
+  <label>备注（可选）</label><input value="${esc(sl.note)}" oninput="sl.note=this.value">
+  <div style="display:flex;justify-content:space-between;font-size:17px;margin:4px 0 12px"><span>合计</span><b id="stot">${fm(slTotal())}</b></div>
+  <button style="width:100%;padding:14px;background:var(--out)" onclick="submitSale()">确认开单并扣减库存</button></div>`;
+}
+async function submitSale(){
+  const c=customers.find(x=>x.id==sl.cid);if(!c)return toast('请选择客户');if(!sl.date)return toast('请选择日期');
+  const ls=sl.lines.filter(l=>l.iid);if(!ls.length)return toast('请添加商品');
+  const use={},out=[];
+  for(const l of ls){
+    const it=items.find(x=>x.id==l.iid),n=+l.qty,pr=+l.price||0;
+    if(!(n>0))return toast('请填写「'+it.name+'」的数量');
+    const row=findRow(it,l.src);
+    if(!row)return toast('请选择「'+it.name+'」的出库位置');
+    const k=it.id+'|'+l.src;use[k]=(use[k]||0)+n;if(use[k]>row.qty)return toast('「'+it.name+'」库存不足，现有 '+row.qty);
+    out.push({it,w:row.wh,loc:row.loc,u:ru(it,row),n,pr});
+  }
+  const ts=sl.date==today()?Date.now():new Date(sl.date+'T12:00:00').getTime(),pref='S'+sl.date.replace(/-/g,'')+'-',no=pref+String(sales.filter(s=>(s.no||'').startsWith(pref)).length+1).padStart(3,'0');
+  out.forEach(o=>adj(o.it,o.w,o.loc,-o.n,o.u));
+  for(const it of new Set(out.map(o=>o.it)))await put(it);
+  for(const o of out)await log({type:'out',iid:o.it.id,name:o.it.name,wh:o.w,loc:o.loc,qty:-o.n,note:'销售 '+no+' · '+c.name});
+  const lines=out.map(o=>({iid:o.it.id,name:o.it.name,unit:o.u,wh:o.w,loc:o.loc,qty:o.n,price:o.pr,amt:+(o.n*o.pr).toFixed(2)}));
+  const sale={id:uid(),no,ts,cid:c.id,cname:c.name,lines,total:+lines.reduce((a,l)=>a+l.amt,0).toFixed(2),note:sl.note.trim()};
+  await post('/rest/v1/sales',sale);sales.unshift(sale);st.loaded='';
+  sl={cid:sl.cid,date:today(),note:'',lines:[blankL()]};render();toast('已开单，库存已扣减');
+}
+/* ----- 销售：单据 ----- */
+function saleList(){
+  return sales.length?sales.map(s=>`<div class="lg" onclick="saleView('${esc(s.id)}')"><div><b>${esc(cname(s))}</b> <span class="tag">${esc(s.no||'')}</span><div class="mut" style="font-size:13px">${fdate(s.ts)} · ${s.lines.length} 种商品</div></div><div class="q">${fm(s.total)}</div></div>`).join('')+'<p class="mut" style="font-size:12.5px;text-align:center">只显示最近 200 张，更早的请在“对账”里按月查看。</p>':'<p class="mut" style="text-align:center;padding:30px 0">还没有销售单</p>';
+}
+function saleView(id){
+  const s=sales.find(x=>x.id==id);if(!s)return;
+  modal(`<h2>${esc(cname(s))}</h2><div class="mut">${esc(s.no||'')} · ${fdate(s.ts)}${s.note?' · '+esc(s.note):''}</div>
+  <table>${s.lines.map(l=>`<tr><td>${esc(l.name)}<div class="mut" style="font-size:12px">${esc(wn(l.wh))} ${esc(l.loc||'')}</div></td><td class="r">${l.qty}${esc(l.unit||'')} × ${fm(l.price)}</td><td class="r"><b>${fm(l.amt)}</b></td></tr>`).join('')}</table>
+  <div style="display:flex;justify-content:space-between;font-size:17px;margin-bottom:12px"><span>合计</span><b>${fm(s.total)}</b></div>
+  <div class="r2"><button class="ghost" onclick="closeM()">关闭</button><button class="ghost dng" onclick="this.textContent='再点确认作废';this.onclick=()=>voidSale('${esc(s.id)}')">作废并退回库存</button></div>`);
+}
+async function voidSale(id){
+  const s=sales.find(x=>x.id==id);if(!s)return;
+  for(const l of s.lines){const it=items.find(x=>x.id==l.iid);if(!it)continue;adj(it,l.wh,l.loc,+l.qty,l.unit);await put(it);await log({type:'in',iid:it.id,name:it.name,wh:l.wh,loc:l.loc,qty:+l.qty,note:'作废销售 '+(s.no||'')+' · '+cname(s)})}
+  await api('/rest/v1/sales?id=eq.'+encodeURIComponent(id),{method:'DELETE'});sales=sales.filter(x=>x.id!=id);st.loaded='';closeM();render();toast('已作废，库存已退回');
+}
+/* ----- 销售：客户 ----- */
+function custView(){
+  return `<button style="width:100%;margin-bottom:10px" onclick="custEdit()">＋ 添加客户</button>`+(customers.map(c=>`<div class="lg" onclick="custEdit('${esc(c.id)}')"><div><b>${esc(c.name)}</b><div class="mut" style="font-size:13px">${esc([c.phone,c.addr].filter(Boolean).join(' · '))}</div></div></div>`).join('')||'<p class="mut" style="text-align:center;padding:30px 0">还没有客户</p>');
+}
+function custEdit(id){
+  const c=customers.find(x=>x.id==id)||{};
+  modal(`<h2>${c.id?'编辑客户':'添加客户'}</h2><label>客户名称 *</label><input id="cn" value="${esc(c.name)}"><label>电话</label><input id="cp" value="${esc(c.phone)}"><label>地址</label><input id="ca" value="${esc(c.addr)}"><label>备注</label><input id="cr" value="${esc(c.note)}">
+  <div class="r2"><button class="ghost" onclick="closeM()">取消</button><button onclick="custSave('${esc(c.id||'')}')">保存</button></div>
+  ${c.id?`<button class="ghost dng" style="width:100%;margin-top:8px" onclick="this.textContent='再点确认删除（已开的销售单保留）';this.onclick=()=>custDel('${esc(c.id)}')">删除客户</button>`:''}`);
+}
+async function custSave(id){
+  const name=$('#cn').value.trim();if(!name)return toast('请填写客户名称');if(customers.some(c=>c.id!=id&&c.name==name))return toast('已有同名客户');
+  const c={id:id||'c'+uid(),name,phone:$('#cp').value.trim(),addr:$('#ca').value.trim(),note:$('#cr').value.trim()};
+  await post('/rest/v1/customers',c,true);const i=customers.findIndex(x=>x.id==c.id);i<0?customers.push(c):customers[i]=c;
+  customers.sort((a,b)=>a.name.localeCompare(b.name,'zh'));closeM();render();toast('已保存');
+}
+async function custDel(id){await api('/rest/v1/customers?id=eq.'+encodeURIComponent(id),{method:'DELETE'});customers=customers.filter(c=>c.id!=id);closeM();render()}
+/* ----- 销售：对账 ----- */
+async function stmtLoad(){
+  const [y,m]=st.month.split('-').map(Number),a=new Date(y,m-1,1).getTime(),b=new Date(y,m,1).getTime();let rows=[];
+  for(let off=0;;off+=1000){const r=await api('/rest/v1/sales?select=*&ts=gte.'+a+'&ts=lt.'+b+'&order=ts.asc&limit=1000&offset='+off);rows=rows.concat(r);if(r.length<1000)break}
+  st.rows=rows.map(r=>({...r,total:+r.total}));st.loaded=st.month;render();
+}
+function stmtView(){
+  if(st.loaded!=st.month&&!st.busy){st.busy=1;stmtLoad().finally(()=>{st.busy=0})}
+  const ctl=`<div class="box" style="margin-bottom:10px"><label>月份</label><input type="month" value="${st.month}" onchange="if(this.value){st.month=this.value;st.loaded='';render()}"><label>客户</label><select onchange="st.cid=this.value;render()"><option value="all">全部客户（汇总）</option>${customers.map(c=>`<option value="${esc(c.id)}" ${c.id==st.cid?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>`;
+  if(st.loaded!=st.month)return ctl+'<p class="mut" style="text-align:center">加载中…</p>';
+  const rows=st.rows.filter(s=>st.cid=='all'||s.cid==st.cid);
+  if(!rows.length)return ctl+'<p class="mut" style="text-align:center;padding:20px 0">这个月没有销售单</p>';
+  const sum=rows.reduce((a,s)=>a+s.total,0);
+  if(st.cid=='all'){
+    const g={};rows.forEach(s=>{g[s.cid]=g[s.cid]||{id:s.cid,n:0,t:0,name:cname(s)};g[s.cid].n++;g[s.cid].t+=s.total});
+    return ctl+Object.values(g).sort((a,b)=>b.t-a.t).map(g=>`<div class="lg" onclick="st.cid='${esc(g.id)}';render()"><div><b>${esc(g.name)}</b><div class="mut" style="font-size:13px">${g.n} 张单</div></div><div class="q">${fm(g.t)}</div></div>`).join('')+`<div class="lg"><b>本月合计</b><div class="q">${fm(sum)}</div></div><button style="width:100%;margin-top:6px" onclick="stmtOut('csv')">导出汇总 Excel</button>`;
+  }
+  return ctl+rows.map(s=>`<div class="box" style="margin-bottom:8px"><div style="display:flex;justify-content:space-between"><b>${fdate(s.ts)}</b><span class="mut">${esc(s.no||'')}</span></div>${s.lines.map(l=>`<div style="display:flex;justify-content:space-between;font-size:14px"><span>${esc(l.name)} ${l.qty}${esc(l.unit||'')}×${fm(l.price)}</span><span>${fm(l.amt)}</span></div>`).join('')}<div style="text-align:right;margin-top:4px">单合计 <b>${fm(s.total)}</b></div></div>`).join('')+`<div class="lg"><b>本月合计（${rows.length} 张）</b><div class="q">${fm(sum)}</div></div><div class="r2"><button onclick="stmtOut('csv')">导出 Excel</button><button onclick="stmtOut('pdf')">导出 PDF 对账单</button></div>`;
+}
+function stmtOut(kind){
+  const rows=st.rows.filter(s=>st.cid=='all'||s.cid==st.cid),c=customers.find(x=>x.id==st.cid),title=c?c.name:'全部客户',sum=rows.reduce((a,s)=>a+s.total,0),m=st.month;let head,body;
+  if(st.cid=='all'){const g={};rows.forEach(s=>{g[s.cid]=g[s.cid]||[cname(s),0,0];g[s.cid][1]++;g[s.cid][2]+=s.total});head=['客户','单数','金额'];body=Object.values(g).map(r=>[r[0],r[1],+r[2].toFixed(2)]).concat([['合计',rows.length,+sum.toFixed(2)]])}
+  else{head=['日期','单号','商品','数量','单位','单价','金额'];body=[];rows.forEach(s=>s.lines.forEach(l=>body.push([fdate(s.ts),s.no||'',l.name,+l.qty,l.unit||'',+l.price,+(+l.amt).toFixed(2)])));body.push(['','','合计','','','',+sum.toFixed(2)])}
+  if(kind=='csv'){csvOut('对账单-'+title+'-'+m+'.csv',[head,...body]);return toast('已导出，可用 Excel 打开')}
+  printDoc(`<h2 style="margin:0 0 4px">对账单</h2><div style="font-size:13px;margin-bottom:10px">客户：${esc(title)}${c&&c.phone?' · '+esc(c.phone):''}${c&&c.addr?' · '+esc(c.addr):''}<br>月份：${esc(m)}</div><table><thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body.map(r=>`<tr>${r.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+}
+/* ----- 进货（自动核对是否新商品） ----- */
+function pmatch(l){if(l.iid)return items.find(x=>x.id==l.iid);const n=norm(l.name);if(!n)return null;return items.find(x=>norm(x.name)==n||(x.sku&&norm(x.sku)==n))||null}
+function pbadge(i){
+  const l=pl[i],n=norm(l.name);if(!n)return'';const m=pmatch(l);
+  if(m)return `<span style="color:var(--in)">✓ 已有商品：${esc(m.name)}${m.sku?'（'+esc(m.sku)+'）':''}，商品单位「${esc(m.unit)}」${l.unit&&l.unit.trim()&&l.unit.trim()!=m.unit?'；这一笔会在该位置按「'+esc(l.unit.trim())+'」单独记录，不影响商品原来的单位':'，库存将增加'}</span>`;
+  const sim=items.filter(x=>n.length>=2&&(norm(x.name).includes(n)||n.includes(norm(x.name)))).slice(0,3);
+  return `<span style="color:var(--out)">＋ 新商品，保存时自动创建</span>`+(sim.length?`<div class="mut">相近的已有商品，点击改用：${sim.map(x=>`<button class="ghost" style="padding:3px 10px;margin:4px 4px 0 0" onclick="pUse(${i},'${esc(x.id)}')">${esc(x.name)}</button>`).join('')}</div>`:'');
+}
+function pUse(i,id){const it=items.find(x=>x.id==id);if(!it)return;pl[i].iid=id;pl[i].name=it.name;render()}
+function vBuy(){
+  return `<h1>进货</h1><div class="note">输入商品名称或编号：已有的商品直接增加库存；没有的会提示“新商品”，保存时自动创建（图片可以之后在库存页补）。</div><div class="box">
+  <datalist id="pdl">${items.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
+  ${pl.map((l,i)=>`<div class="card" style="display:block"><input list="pdl" placeholder="商品名称或编号" value="${esc(l.name)}" oninput="pl[${i}].name=this.value;pl[${i}].iid='';$('#pm${i}').innerHTML=pbadge(${i})"><div id="pm${i}" style="font-size:13px;margin:-4px 0 8px">${pbadge(i)}</div>
+  <div class="two"><input type="number" inputmode="decimal" placeholder="进货数量" value="${esc(l.qty)}" oninput="pl[${i}].qty=this.value"><input placeholder="单位（不填则沿用商品单位）" autocomplete="off" value="${esc(l.unit)}" oninput="pl[${i}].unit=this.value;$('#pm${i}').innerHTML=pbadge(${i})"></div>
+  <div class="two"><select onchange="pl[${i}].wh=this.value">${WO(0,dflt(l.wh,0))}</select><input placeholder="放置位置" value="${esc(l.loc)}" oninput="pl[${i}].loc=this.value"></div>
+  ${pl.length>1?`<button class="ghost dng" onclick="pl.splice(${i},1);render()">删除这一行</button>`:''}</div>`).join('')}
+  <button class="ghost" style="width:100%;margin-bottom:10px" onclick="pl.push(blankP(pl[pl.length-1].wh));render()">＋ 添加一行</button>
+  <label>备注（供应商 / 单号，可选）</label><input value="${esc(pnote)}" oninput="pnote=this.value">
+  <button style="width:100%;padding:14px;background:var(--in)" onclick="submitBuy()">确认进货入库</button></div>`;
+}
+async function submitBuy(){
+  const ls=pl.filter(l=>l.name.trim()||l.qty);if(!ls.length)return toast('请填写进货商品');
+  for(const l of ls){if(!l.name.trim())return toast('有一行没写商品名称');if(!(+l.qty>0))return toast('请填写「'+l.name.trim()+'」的数量')}
+  let nNew=0;
+  for(const l of ls){
+    let it=pmatch(l);if(!it){it={id:uid(),name:l.name.trim(),sku:'',unit:l.unit.trim()||'件',img:'',stock:[]};nNew++}
+    const wh=dflt(l.wh,0),loc=l.loc.trim(),n=+l.qty,u=(l.unit||'').trim().replace(/\|/g,'')||it.unit;adj(it,wh,loc,n,u);await put(it);
+    await log({type:'in',iid:it.id,name:it.name,wh,loc,qty:n,note:'进货'+(pnote.trim()?' · '+pnote.trim():'')+(u!=it.unit?' · 按'+u+'记':'')});
+  }
+  pl=[blankP(pl[0].wh)];pnote='';render();toast('进货完成'+(nNew?'，新建了 '+nNew+' 个商品':''));
+}
+/* ---------- 删除商品 / 删除某个位置的库存（需填写原因） ---------- */
+function delModal(id){
+  const it=items.find(x=>x.id==id);if(!it)return;
+  modal(`<h2>删除「${esc(it.name)}」</h2>
+  <label>删除范围</label><select id="dscope"><option value="all">整个商品（所有位置都删除，商品本身也删除）</option>${it.stock.map((r,i)=>`<option value="${i}">只删除这个位置：${esc(wn(r.wh))} · ${esc(r.loc||'未设位置')}（${r.qty}${esc(ru(it,r))}）</option>`).join('')}</select>
+  <label>删除原因（必填）</label><input id="dwhy" placeholder="如：报废 / 录错 / 盘亏">
+  <div class="r2"><button class="ghost" onclick="detail('${id}')">取消</button><button class="ghost dng" onclick="doDel('${id}')">确认删除</button></div>`);
+}
+async function doDel(id){
+  const it=items.find(x=>x.id==id);if(!it)return;
+  const why=$('#dwhy').value.trim(),sc=$('#dscope').value;if(!why)return toast('请先填写删除原因');
+  if(sc=='all'){
+    for(const r of it.stock)await log({type:'del',iid:it.id,name:it.name,wh:r.wh,loc:r.loc,qty:-r.qty,note:'删除商品 · '+why});
+    if(!it.stock.length)await log({type:'del',iid:it.id,name:it.name,wh:dflt('',0),loc:'',qty:0,note:'删除商品 · '+why});
+    await delItem(id);toast('已删除商品');
+  }else{
+    const r=it.stock[+sc];if(!r)return;
+    it.stock=it.stock.filter(x=>x!==r);await put(it);
+    await log({type:'del',iid:it.id,name:it.name,wh:r.wh,loc:r.loc,qty:-r.qty,note:'删除该位置库存 · '+why});
+    closeM();render();toast('已删除这个位置的库存');
+  }
+}
 /* ---------- 框架 ---------- */
 function render(){
   if(!S.access){$('#nav').innerHTML='';$('#app').innerHTML=loginH();return}
   $('#nav').innerHTML=TABS.map(([k,n])=>`<button class="${tab==k?'on':''}" onclick="tab='${k}';render();scrollTo(0,0)">${n}</button>`).join('');
-  $('#app').innerHTML={stock:vStock,move:vMove,count:vCount,log:vLog}[tab]();
+  $('#app').innerHTML={stock:vStock,move:vMove,buy:vBuy,sale:vSale,count:vCount,log:vLog}[tab]();
 }
 function modal(h){$('#m').innerHTML=`<div class="sheet">${h}</div>`;$('#m').classList.add('on')}
 function closeM(){$('#m').classList.remove('on')}
@@ -222,86 +396,103 @@ function listH(){
   const k=q.toLowerCase(),L=items.filter(it=>(fw=='all'||tot(it,fw)>0)&&(!k||(it.name+' '+(it.sku||'')+' '+it.stock.map(r=>r.loc).join(' ')).toLowerCase().includes(k))).sort((a,b)=>a.name.localeCompare(b.name,'zh'));
   if(!L.length)return `<p class="mut" style="text-align:center;padding:30px 0">${items.length?'没有匹配的商品':'还没有商品，点右上角“新增商品”开始'}</p>`;
   return L.map(it=>`<div class="card" onclick="detail('${it.id}')"><div class="th">${it.img?`<img src="${esc(it.img)}">`:'📦'}</div><div class="bd"><b>${esc(it.name)}</b> <small>${esc(it.sku||'')}</small>
-  ${WH.map(w=>{const rs=it.stock.filter(r=>r.wh==w.id);return rs.length?`<div class="wl"><span class="tag">${esc(w.name)}</span><b>${tot(it,w.id)}</b>${esc(it.unit)} <em>${rs.map(r=>esc(r.loc||'未设位置')+'×'+r.qty).join('、')}</em></div>`:''}).join('')||'<div class="mut">无库存</div>'}</div></div>`).join('');
+  ${WH.map(w=>{const rs=it.stock.filter(r=>r.wh==w.id);return rs.length?`<div class="wl"><span class="tag">${esc(w.name)}</span><b>${esc(tots(it,w.id))}</b> <em>${rs.map(r=>esc(r.loc||'未设位置')+'×'+r.qty+esc(ru(it,r))).join('、')}</em></div>`:''}).join('')||'<div class="mut">无库存</div>'}</div></div>`).join('');
 }
 function detail(id){
   const it=items.find(x=>x.id==id);if(!it)return;
-  modal(`${it.img?`<img class="big" src="${esc(it.img)}">`:''}<h2>${esc(it.name)}</h2><div class="mut">${esc(it.sku||'')} 　合计 ${tot(it)}${esc(it.unit)}</div>
-  ${it.stock.length?`<table>${[...it.stock].sort((a,b)=>String(a.wh).localeCompare(String(b.wh))||a.loc.localeCompare(b.loc)).map(r=>`<tr><td>${esc(wn(r.wh))}</td><td>${esc(r.loc||'未设位置')}</td><td class="r"><b>${r.qty}</b> ${esc(it.unit)}</td></tr>`).join('')}</table>`:'<p class="mut">暂无库存</p>'}
+  modal(`${it.img?`<img class="big" src="${esc(it.img)}">`:''}<h2>${esc(it.name)}</h2><div class="mut">${esc(it.sku||'')} 　合计 ${esc(tots(it))}</div>
+  ${it.stock.length?`<table>${[...it.stock].sort((a,b)=>String(a.wh).localeCompare(String(b.wh))||a.loc.localeCompare(b.loc)).map(r=>`<tr><td>${esc(wn(r.wh))}</td><td>${esc(r.loc||'未设位置')}</td><td class="r"><b>${r.qty}</b> ${esc(ru(it,r))}</td></tr>`).join('')}</table>`:'<p class="mut">暂无库存</p>'}
   <button class="ghost" style="width:100%;margin-bottom:8px" onclick="itemLog('${id}')">查看出入库记录</button>
   <div class="r3"><button style="background:var(--in);color:#fff" onclick="goMove('${id}','in')">入库</button><button style="background:var(--out);color:#fff" onclick="goMove('${id}','out')">出库</button><button style="background:var(--mv);color:#fff" onclick="goMove('${id}','move')">调拨</button></div>
-  <div class="r2"><button class="ghost" onclick="editItem('${id}')">编辑</button><button class="ghost dng" onclick="this.textContent='再点一次确认删除';this.onclick=()=>delItem('${id}')">删除</button></div>`);
+  <div class="r2"><button class="ghost" onclick="editItem('${id}')">编辑</button><button class="ghost dng" onclick="delModal('${id}')">删除</button></div>`);
 }
 function editItem(id){
   const it=id?items.find(x=>x.id==id):null;tmpImg=it?.img||'';
   modal(`<h2>${it?'编辑商品':'新增商品'}</h2>
   <label class="ph" id="pv">${tmpImg?`<img src="${esc(tmpImg)}">`:'📷 拍照 / 选择图片'}<input type="file" accept="image/*" hidden onchange="pick(this)"></label>
   <label>商品名称 *</label><input id="en" value="${esc(it?.name)}">
-  <div class="two"><div><label>编号 / 规格</label><input id="es" value="${esc(it?.sku)}"></div><div><label>单位</label><input id="eu" value="${esc(it?.unit||'件')}"></div></div>
+  <div class="two"><div><label>编号 / 规格</label><input id="es" value="${esc(it?.sku)}"></div><div><label>单位</label><input id="eu" autocomplete="off" data-p="${esc(it?.unit||'件')}" oninput="edUnit(this)" value="${esc(it?.unit||'件')}"></div></div>
+  ${it&&it.stock.length?`<label>各位置的单位（只改单位文字，数量不变）</label><div class="note" style="margin-bottom:6px">改上面的“单位”会带动下面和它相同的位置一起改；某个位置想用别的单位，单独改它那一行。</div>${it.stock.map(r=>`<div class="wrow"><span style="flex:1;font-size:14px">${esc(wn(r.wh))} · ${esc(r.loc||'未设位置')}（${r.qty}）</span><input class="ru" style="width:90px" autocomplete="off" data-k="${esc(rk(it,r))}" value="${esc(ru(it,r))}"></div>`).join('')}`:''}
   ${it?'':`<label>初始库存（可不填）</label><div class="two"><select id="ew">${WO(0,0)}</select><input id="el" placeholder="位置，如 A区-3架-2层"></div><input id="eq" type="number" inputmode="decimal" placeholder="数量">`}
   <div class="r2"><button class="ghost" onclick="closeM()">取消</button><button onclick="saveEdit('${id||''}')">保存</button></div>`);
 }
 function comp(f){return new Promise(r=>{const im=new Image();im.onload=()=>{const s=Math.min(1,480/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);r(c.toDataURL('image/jpeg',.72))};im.src=URL.createObjectURL(f)})}
 async function pick(inp){const f=inp.files[0];if(!f)return;tmpImg=await comp(f);$('#pv').innerHTML=`<img src="${tmpImg}"><input type="file" accept="image/*" hidden onchange="pick(this)">`}
+function edUnit(el){const p=el.dataset.p,n=el.value.trim()||'件';document.querySelectorAll('input.ru').forEach(x=>{if(x.value.trim()==p)x.value=n});el.dataset.p=n}
 async function saveEdit(id){
   const name=$('#en').value.trim();if(!name)return toast('请填写商品名称');
   const it=id?items.find(x=>x.id==id):{id:uid(),stock:[]};
   const oldImg=it.img;let img=tmpImg;if(img.startsWith('data:')){toast('正在上传图片…');img=await upImg(img)}
-  Object.assign(it,{name,sku:$('#es').value.trim(),unit:$('#eu').value.trim()||'件',img});
+  const ruMap=id?[...document.querySelectorAll('input.ru')].map(x=>({r:findRow(it,x.dataset.k),u:x.value})):[],oldU=ruMap.map(m=>m.r?ru(it,m.r):'');
+  Object.assign(it,{name,sku:$('#es').value.trim(),unit:($('#eu').value.trim()||'件').replace(/\|/g,''),img});
+  const chg=[];
+  ruMap.forEach((m,i)=>{if(!m.r)return;const u=(m.u||'').trim().replace(/\|/g,'')||it.unit;if(u==it.unit)delete m.r.unit;else m.r.unit=u;if(u!=oldU[i])chg.push([m.r,oldU[i],u])});
+  const seen={};it.stock=it.stock.filter(r=>{const k=rk(it,r);if(seen[k]){seen[k].qty+=r.qty;return false}seen[k]=r;return true});
   const n=id?0:+$('#eq').value;
   if(n>0){const wh=$('#ew').value,loc=$('#el').value.trim();adj(it,wh,loc,n);await put(it);await log({type:'in',iid:it.id,name,wh,loc,qty:n,note:'初始库存'})}else await put(it);
+  for(const [r,a,b] of chg)await log({type:'count',iid:it.id,name,wh:r.wh,loc:r.loc,qty:0,note:'单位更正：'+a+'→'+b+'（数量不变）'});
   if(oldImg&&oldImg!==it.img)delImgs([oldImg]);
   closeM();toast('已保存');render();
 }
 /* ---------- 出入库 ---------- */
-function setItem(id){mv.item=id;const it=items.find(x=>x.id==id);mv.src=it&&it.stock[0]?it.stock[0].wh+'|'+it.stock[0].loc:''}
+function setItem(id){mv.item=id;const it=items.find(x=>x.id==id);mv.src=it&&it.stock[0]?rk(it,it.stock[0]):''}
 function goMove(id,t){mv.type=t;setItem(id);tab='move';closeM();render();scrollTo(0,0)}
 function itemOpts(f){const k=(f||'').toLowerCase();return '<option value="">选择商品…</option>'+items.filter(i=>!k||(i.name+(i.sku||'')).toLowerCase().includes(k)||i.id==mv.item).sort((a,b)=>a.name.localeCompare(b.name,'zh')).map(i=>`<option value="${i.id}" ${i.id==mv.item?'selected':''}>${esc(i.name)}${i.sku?'（'+esc(i.sku)+'）':''}</option>`).join('')}
 function vMove(){
   const it=items.find(x=>x.id==mv.item),t=mv.type,dw=t=='in'?dflt(mv.wh,0):dflt(mv.tw,1);
+  const sr=it&&t!='in'?findRow(it,mv.src):null,qu=it?(sr?ru(it,sr):it.unit):'';
   const locs=[...new Set(items.flatMap(i=>i.stock.filter(r=>r.wh==dw&&r.loc).map(r=>r.loc)))];
-  const src=it?it.stock.map(r=>`<option value="${r.wh}|${esc(r.loc)}" ${mv.src==r.wh+'|'+r.loc?'selected':''}>${esc(wn(r.wh))} · ${esc(r.loc||'未设位置')}（现有 ${r.qty}）</option>`).join(''):'';
-  return `<h1>出入库</h1><div class="seg">${Object.entries(TY).filter(([k])=>k!='count').map(([k,n])=>`<button data-t="${k}" class="${t==k?'on':''}" onclick="mv.type='${k}';render()">${n}</button>`).join('')}</div>
+  const src=it?it.stock.map(r=>`<option value="${esc(rk(it,r))}" ${mv.src==rk(it,r)?'selected':''}>${esc(wn(r.wh))} · ${esc(r.loc||'未设位置')}（现有 ${r.qty}${esc(ru(it,r))}）</option>`).join(''):'';
+  return `<h1>出入库</h1><div class="seg">${Object.entries(TY).filter(([k])=>k!='count'&&k!='del').map(([k,n])=>`<button data-t="${k}" class="${t==k?'on':''}" onclick="mv.type='${k}';render()">${n}</button>`).join('')}</div>
   <div class="box"><label>商品</label><input placeholder="输入关键字筛选商品" oninput="$('#mi').innerHTML=itemOpts(this.value)" style="margin-bottom:4px">
   <select id="mi" onchange="setItem(this.value);render()">${itemOpts()}</select>
-  ${t=='in'?`<div class="two"><div><label>入库仓库</label><select onchange="mv.wh=this.value;render()">${WO(0,dflt(mv.wh,0))}</select></div><div><label>放置位置</label><input list="dl" value="${esc(mv.loc)}" oninput="mv.loc=this.value" placeholder="如 A-3-2"></div></div>`
+  ${t=='in'?`<div class="two"><div><label>入库仓库</label><select onchange="mv.wh=this.value;render()">${WO(0,dflt(mv.wh,0))}</select></div><div><label>放置位置</label><input list="dl" value="${esc(mv.loc)}" oninput="mv.loc=this.value" placeholder="如 A-3-2"></div></div>
+  <label>单位（不填则沿用商品单位${it?'「'+esc(it.unit)+'」':''}）</label><input autocomplete="off" value="${esc(mv.unit)}" oninput="mv.unit=this.value" placeholder="如 袋">`
   :`<label>${t=='out'?'从哪里出库':'从哪里调出'}</label><select onchange="mv.src=this.value">${src||'<option value="">（该商品暂无库存）</option>'}</select>`}
   ${t=='move'?`<div class="two"><div><label>调入仓库</label><select onchange="mv.tw=this.value;render()">${WO(0,dflt(mv.tw,1))}</select></div><div><label>调入位置</label><input list="dl" value="${esc(mv.tloc)}" oninput="mv.tloc=this.value" placeholder="如 B-1-4"></div></div>`:''}
   <datalist id="dl">${locs.map(l=>`<option value="${esc(l)}">`).join('')}</datalist>
-  <label>数量${it?'（'+esc(it.unit)+'）':''}</label><input type="number" inputmode="decimal" value="${esc(mv.qty)}" oninput="mv.qty=this.value" placeholder="0">
+  <label>数量${it?'（'+esc(qu)+'）':''}</label><input type="number" inputmode="decimal" value="${esc(mv.qty)}" oninput="mv.qty=this.value" placeholder="0">
   <label>备注（可选）</label><input value="${esc(mv.note)}" oninput="mv.note=this.value" placeholder="供应商 / 客户 / 原因">
   <button style="width:100%;padding:14px;background:var(--${t})" onclick="submitMove()">确认${TY[t]}</button></div>`;
 }
 async function submitMove(){
   const it=items.find(x=>x.id==mv.item),n=+mv.qty,t=mv.type,note=mv.note.trim();
   if(!it)return toast('请先选择商品');if(!(n>0))return toast('请输入数量');
-  if(t=='in'){const wh=dflt(mv.wh,0),loc=mv.loc.trim();adj(it,wh,loc,n);await put(it);await log({type:'in',iid:it.id,name:it.name,wh,loc,qty:n,note})}
+  if(t=='in'){const wh=dflt(mv.wh,0),loc=mv.loc.trim(),u=(mv.unit||'').trim().replace(/\|/g,'')||it.unit;adj(it,wh,loc,n,u);await put(it);await log({type:'in',iid:it.id,name:it.name,wh,loc,qty:n,note:[note,u!=it.unit?'按'+u+'记':''].filter(Boolean).join(' · ')})}
   else{
-    const [w,...l]=mv.src.split('|'),wh=w,loc=l.join('|'),r=it.stock.find(r=>r.wh==wh&&r.loc==loc);
-    if(!r)return toast('该商品没有可出库的库存');if(n>r.qty)return toast('库存不足，现有 '+r.qty);
-    if(t=='out'){adj(it,wh,loc,-n);await put(it);await log({type:'out',iid:it.id,name:it.name,wh,loc,qty:-n,note})}
+    const r=findRow(it,mv.src);
+    if(!r)return toast('该商品没有可出库的库存');if(n>r.qty)return toast('库存不足，现有 '+r.qty+ru(it,r));
+    const wh=r.wh,loc=r.loc,u=ru(it,r);
+    if(t=='out'){adj(it,wh,loc,-n,u);await put(it);await log({type:'out',iid:it.id,name:it.name,wh,loc,qty:-n,note:(note?note+' · ':'')+'单位'+u})}
     else{const tw=dflt(mv.tw,1),tl=mv.tloc.trim();if(tw==wh&&tl==loc)return toast('调入位置与来源相同');
-      adj(it,wh,loc,-n);adj(it,tw,tl,n);await put(it);await log({type:'move',iid:it.id,name:it.name,wh,loc,qty:n,dest:{wh:tw,loc:tl},note})}
+      adj(it,wh,loc,-n,u);adj(it,tw,tl,n,u);await put(it);await log({type:'move',iid:it.id,name:it.name,wh,loc,qty:n,dest:{wh:tw,loc:tl},note:(note?note+' · ':'')+'单位'+u})}
   }
-  mv.qty='';mv.note='';toast(TY[t]+'成功');render();
+  mv.qty='';mv.note='';mv.unit='';toast(TY[t]+'成功');render();
 }
 /* ---------- 盘点 ---------- */
+function cntChg(el){const u=(el.parentNode.querySelector('.cu').value||'').trim()||el.dataset.u;el.parentNode.classList.toggle('d',el.value!==''&&(+el.value!=+el.dataset.s||u!=el.dataset.u))}
 function vCount(){
   const rows=items.flatMap(it=>it.stock.filter(r=>r.wh==dflt(cw,0)).map(r=>({it,r}))).sort((a,b)=>a.r.loc.localeCompare(b.r.loc,'zh')||a.it.name.localeCompare(b.it.name,'zh'));
   return `<h1>盘点</h1><div class="chips">${WH.map(w=>`<button class="${w.id==dflt(cw,0)?'on':''}" onclick="cw='${esc(w.id)}';render()">${esc(w.name)}</button>`).join('')}</div>
-  <div class="note">按位置排序。填写实际清点的数量，留空表示不盘该项；提交后差异会自动调整库存并记入记录。</div>
-  ${rows.map(({it,r})=>`<div class="card"><div class="th">${it.img?`<img src="${esc(it.img)}">`:'📦'}</div><div class="bd"><b>${esc(it.name)}</b><div class="mut">${esc(r.loc||'未设位置')} · 账面 ${r.qty}${esc(it.unit)}</div></div>
-  <div class="cnt" style="align-self:center"><input type="number" inputmode="decimal" data-k="${it.id}|${esc(r.loc)}" data-s="${r.qty}" placeholder="${r.qty}" oninput="this.parentNode.classList.toggle('d',this.value!==''&&+this.value!=+this.dataset.s)"></div></div>`).join('')||`<p class="mut" style="text-align:center;padding:30px 0">${esc(wn(dflt(cw,0)))}暂无库存</p>`}
+  <div class="note">按位置排序。填写实际清点的数量，留空表示不盘该项；提交后差异会自动调整库存并记入记录。数量右边的框是单位，想把「袋」改按「条」记，直接把单位改成「条」，再填条数。</div>
+  ${rows.map(({it,r})=>`<div class="card"><div class="th">${it.img?`<img src="${esc(it.img)}">`:'📦'}</div><div class="bd"><b>${esc(it.name)}</b><div class="mut">${esc(r.loc||'未设位置')} · 账面 ${r.qty}${esc(ru(it,r))}</div></div>
+  <div class="cnt" style="align-self:center"><input type="number" inputmode="decimal" data-k="${esc(it.id+'|'+rk(it,r))}" data-s="${r.qty}" data-u="${esc(ru(it,r))}" placeholder="${r.qty}" oninput="cntChg(this)" style="width:72px"><input class="cu" value="${esc(ru(it,r))}" autocomplete="off" oninput="cntChg(this.parentNode.querySelector('input[data-k]'))" style="width:52px"></div></div>`).join('')||`<p class="mut" style="text-align:center;padding:30px 0">${esc(wn(dflt(cw,0)))}暂无库存</p>`}
   ${rows.length?`<button style="width:100%;padding:14px" onclick="submitCount()">提交盘点</button>`:''}`;
 }
 async function submitCount(){
   let n=0,c=0;
   for(const el of document.querySelectorAll('input[data-k]')){
-    if(el.value==='')continue;c++;const v=+el.value,s=+el.dataset.s,d=v-s;if(!d||v<0)continue;
-    const [id,...l]=el.dataset.k.split('|'),loc=l.join('|'),it=items.find(x=>x.id==id);if(!it)continue;
-    adj(it,dflt(cw,0),loc,d);await put(it);await log({type:'count',iid:id,name:it.name,wh:dflt(cw,0),loc,qty:d,note:`账面${s}→实盘${v}`});n++;
+    if(el.value==='')continue;c++;
+    const v=+el.value,s=+el.dataset.s,i=el.dataset.k.indexOf('|'),id=el.dataset.k.slice(0,i),key=el.dataset.k.slice(i+1);
+    const it=items.find(x=>x.id==id),row=it&&findRow(it,key);if(!row||!(v>=0))continue;
+    const ou=ru(it,row),nu=(el.parentNode.querySelector('.cu').value||'').trim().replace(/\|/g,'')||ou;
+    if(v==s&&nu==ou)continue;
+    const wh=row.wh,loc=row.loc;
+    it.stock=it.stock.filter(x=>x!==row);if(v>0)adj(it,wh,loc,v,nu);
+    await put(it);
+    await log({type:'count',iid:id,name:it.name,wh,loc,qty:nu==ou?v-s:v,note:'账面'+s+ou+'→实盘'+v+nu+(nu==ou?'':'（单位改为'+nu+'）')});n++;
   }
-  toast(!c?'还没有填写盘点数量':n?`盘点完成，调整了 ${n} 项差异`:`已盘 ${c} 项，账实相符`);render();
+  toast(!c?'还没有填写盘点数量':n?`盘点完成，调整了 ${n} 项`:`已盘 ${c} 项，账实相符`);render();
 }
 /* ---------- 记录 ---------- */
 var lq='';
